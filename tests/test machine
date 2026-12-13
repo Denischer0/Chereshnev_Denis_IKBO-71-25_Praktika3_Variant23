@@ -1,0 +1,82 @@
+"""Тесты интерпретатора и примеров программ."""
+
+import pathlib
+import unittest
+
+from uvm import assembler, interpreter, vector_add
+
+EXAMPLES = pathlib.Path(__file__).resolve().parent.parent / "examples"
+FIRST_BASE = 1000
+SECOND_BASE = 1100
+
+
+def run_source(source):
+    """Ассемблировать и выполнить ``source``; вернуть машину."""
+    program = assembler.to_intermediate(source)
+    machine = interpreter.Machine(assembler.to_machine_code(program))
+    machine.run()
+    return machine
+
+
+def cells(machine, base, length):
+    """Вернуть ``length`` ячеек памяти, начиная с адреса ``base``."""
+    return machine.memory[base : base + length]
+
+
+class MachineTest(unittest.TestCase):
+    """Проверка семантики команд и программ."""
+
+    def test_write_and_read(self):
+        """Константа записывается в память и читается обратно."""
+        machine = run_source("load 7\nwrite 500\nload 0\nread 500\n")
+        self.assertEqual(machine.accumulator, 7)
+        self.assertEqual(machine.memory[500], 7)
+
+    def test_read_uses_accumulator_offset(self):
+        """Адрес чтения равен сумме аккумулятора и смещения."""
+        machine = run_source("load 9\nwrite 503\nload 3\nread 500\n")
+        self.assertEqual(machine.accumulator, 9)
+
+    def test_add(self):
+        """Команда add складывает память с аккумулятором и пишет в память."""
+        machine = run_source("load 5\nwrite 500\nload 6\nadd 500\n")
+        self.assertEqual(machine.memory[500], 11)
+
+    def test_copy_example(self):
+        """Пример копирования дублирует массив."""
+        text = (EXAMPLES / "copy.asm").read_text(encoding="utf-8")
+        machine = run_source(text)
+        self.assertEqual(cells(machine, 2000, 4), [11, 22, 33, 44])
+
+    def test_vector_add_examples(self):
+        """Все примеры с векторами дают поэлементные суммы."""
+        for name in ("vector_add_1", "vector_add_2", "vector_add_3"):
+            text = (EXAMPLES / f"{name}.asm").read_text(encoding="utf-8")
+            machine = run_source(text)
+            first = cells(machine, FIRST_BASE, 5)
+            second = cells(machine, SECOND_BASE, 5)
+            self.assertEqual(first, [a + b for a, b in zip(
+                self.initial(text, FIRST_BASE),
+                second)])
+
+    @staticmethod
+    def initial(text, base):
+        """Получить начальный вектор, записанный программой по ``base``."""
+        values = {}
+        lines = text.split()
+        for index in range(0, len(lines) - 3, 4):
+            if lines[index] == "load" and lines[index + 2] == "write":
+                values[int(lines[index + 3])] = int(lines[index + 1])
+        return [values[base + i] for i in range(5)]
+
+    def test_generator(self):
+        """Генератор создаёт работоспособную программу."""
+        text = vector_add.build_program(
+            [1, 2], [10, 20], FIRST_BASE, SECOND_BASE
+        )
+        machine = run_source(text)
+        self.assertEqual(cells(machine, FIRST_BASE, 2), [11, 22])
+
+
+if __name__ == "__main__":
+    unittest.main()
