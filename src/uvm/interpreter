@@ -1,0 +1,97 @@
+"""Интерпретатор УВМ с общей памятью команд и данных."""
+
+import argparse
+import csv
+import sys
+
+from uvm import spec
+
+
+class Machine:
+    """Состояние УВМ: общая память, аккумулятор и счётчик команд."""
+
+    def __init__(self, code):
+        """Создать машину, загрузив ``code`` в память с адреса 0."""
+        if len(code) > spec.MEMORY_SIZE:
+            raise spec.SpecError("program does not fit into memory")
+        self.memory = [0] * spec.MEMORY_SIZE
+        self.memory[: len(code)] = list(code)
+        self.code_size = len(code)
+        self.accumulator = 0
+        self.pc = 0
+
+    def fetch(self):
+        """Прочитать следующую команду из памяти и декодировать её."""
+        size = spec.size_by_first_byte(self.memory[self.pc])
+        raw = bytes(self.memory[self.pc : self.pc + size])
+        self.pc += size
+        return spec.decode(raw)
+
+    def address(self, value):
+        """Проверить, что ``value`` является допустимым адресом памяти."""
+        if not 0 <= value < spec.MEMORY_SIZE:
+            raise spec.SpecError(f"address {value} is out of range")
+        return value
+
+    def execute(self, instruction, operand):
+        """Выполнить одну декодированную команду."""
+        if instruction is spec.LOAD:
+            self.accumulator = operand
+        elif instruction is spec.READ:
+            target = self.address(self.accumulator + operand)
+            self.accumulator = self.memory[target]
+        elif instruction is spec.WRITE:
+            self.memory[self.address(operand)] = self.accumulator
+        elif instruction is spec.ADD:
+            total = self.memory[self.address(operand)] + self.accumulator
+            self.memory[operand] = total & spec.WORD_MASK
+
+    def run(self):
+        """Выполнять программу до конца загруженного кода."""
+        while self.pc < self.code_size:
+            instruction, operand = self.fetch()
+            self.execute(instruction, operand)
+
+
+def dump_memory(machine, path, first, last):
+    """Записать ячейки ``first..last`` (включительно) в CSV-файл."""
+    with open(path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["address", "value"])
+        for address in range(first, last + 1):
+            writer.writerow([address, machine.memory[address]])
+
+
+def build_parser():
+    """Создать разборщик аргументов командной строки."""
+    parser = argparse.ArgumentParser(description="UVM interpreter")
+    parser.add_argument("binary", help="assembled program")
+    parser.add_argument("dump", help="CSV file for the memory dump")
+    parser.add_argument(
+        "--range",
+        nargs=2,
+        type=int,
+        required=True,
+        metavar=("FIRST", "LAST"),
+        help="inclusive range of addresses to dump",
+    )
+    return parser
+
+
+def main(argv=None):
+    """Точка входа интерпретатора."""
+    args = build_parser().parse_args(argv)
+    with open(args.binary, "rb") as handle:
+        machine = Machine(handle.read())
+    machine.run()
+    first, last = args.range
+    dump_memory(machine, args.dump, machine.address(first),
+                machine.address(last))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except spec.SpecError as error:
+        sys.exit(f"error: {error}")
