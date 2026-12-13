@@ -1,0 +1,53 @@
+"""Тесты кодирования команд по спецификации УВМ."""
+
+import unittest
+
+from uvm import assembler, spec
+
+CASES = [
+    (spec.LOAD, 201, [0x3F, 0x19]),
+    (spec.READ, 241, [0x21, 0x1E, 0x00]),
+    (spec.WRITE, 967, [0xE9, 0x78, 0x00]),
+    (spec.ADD, 170, [0x44, 0x15, 0x00]),
+]
+
+
+class SpecTest(unittest.TestCase):
+    """Проверка кодирования, декодирования и вывода ассемблера."""
+
+    def test_encode(self):
+        """Закодированные байты совпадают с байтами из спецификации."""
+        for instruction, operand, expected in CASES:
+            raw = spec.encode(instruction, operand)
+            self.assertEqual(list(raw), expected)
+
+    def test_decode(self):
+        """Декодирование восстанавливает команду и её операнд."""
+        for instruction, operand, expected in CASES:
+            decoded = spec.decode(bytes(expected))
+            self.assertEqual(decoded, (instruction, operand))
+
+    def test_assembler_fields(self):
+        """Ассемблер выдаёт поля из спецификации."""
+        source = "load 201\nread 241\nwrite 967\nadd 170\n"
+        program = assembler.to_intermediate(source)
+        self.assertEqual([i["A"] for i in program], [31, 1, 9, 4])
+        self.assertEqual([i["B"] for i in program], [201, 241, 967, 170])
+
+    def test_assembler_bytes(self):
+        """Ассемблер выдаёт байты из спецификации."""
+        program = assembler.to_intermediate(
+            "load 201\nread 241\nwrite 967\nadd 170"
+        )
+        code = assembler.to_machine_code(program)
+        expected = bytes(sum((c[2] for c in CASES), []))
+        self.assertEqual(code, expected)
+
+    def test_operand_overflow(self):
+        """Слишком большие операнды отклоняются."""
+        with self.assertRaises(spec.SpecError):
+            spec.encode(spec.LOAD, 256)
+
+
+if __name__ == "__main__":
+    unittest.main()
