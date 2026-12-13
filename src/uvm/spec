@@ -1,0 +1,67 @@
+"""Спецификация системы команд УВМ (вариант 23).
+
+У машины один регистр-аккумулятор. Каждая команда — целое число с
+младшим байтом первым: поле A (код операции) занимает биты 0-4,
+поле B начинается с бита 5.
+"""
+
+from typing import NamedTuple
+
+OPCODE_BITS = 5
+OPCODE_MASK = (1 << OPCODE_BITS) - 1
+BYTE_BITS = 8
+MEMORY_SIZE = 1 << 18
+WORD_MASK = (1 << 32) - 1
+BYTE_ORDER = "little"
+
+
+class InstructionSpec(NamedTuple):
+    """Описание одной команды УВМ."""
+
+    mnemonic: str
+    opcode: int
+    b_bits: int
+    size: int
+
+
+LOAD = InstructionSpec("load", 31, 8, 2)
+READ = InstructionSpec("read", 1, 12, 3)
+WRITE = InstructionSpec("write", 9, 18, 3)
+ADD = InstructionSpec("add", 4, 18, 3)
+
+BY_MNEMONIC = {s.mnemonic: s for s in (LOAD, READ, WRITE, ADD)}
+BY_OPCODE = {s.opcode: s for s in BY_MNEMONIC.values()}
+
+
+class SpecError(ValueError):
+    """Возникает, если команду нельзя закодировать или декодировать."""
+
+
+def encode(spec, operand):
+    """Закодировать команду с полем B, равным ``operand``."""
+    if not 0 <= operand < 1 << spec.b_bits:
+        raise SpecError(
+            f"{spec.mnemonic}: operand {operand} does not fit "
+            f"into {spec.b_bits} bits"
+        )
+    value = spec.opcode | (operand << OPCODE_BITS)
+    return value.to_bytes(spec.size, BYTE_ORDER)
+
+
+def decode(raw):
+    """Декодировать байты команды в пару ``(spec, operand)``."""
+    value = int.from_bytes(raw, BYTE_ORDER)
+    opcode = value & OPCODE_MASK
+    spec = BY_OPCODE.get(opcode)
+    if spec is None:
+        raise SpecError(f"unknown opcode {opcode}")
+    operand = (value >> OPCODE_BITS) & ((1 << spec.b_bits) - 1)
+    return spec, operand
+
+
+def size_by_first_byte(first_byte):
+    """Вернуть размер команды по её первому байту."""
+    spec = BY_OPCODE.get(first_byte & OPCODE_MASK)
+    if spec is None:
+        raise SpecError(f"unknown opcode {first_byte & OPCODE_MASK}")
+    return spec.size
