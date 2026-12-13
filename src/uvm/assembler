@@ -1,0 +1,105 @@
+"""Ассемблер УВМ: текст -> промежуточное представление -> машинный код.
+
+Синтаксис: одна команда на строку, ``мнемоника аргумент``. Символ ``;``
+начинает комментарий до конца строки. Аргументы задаются десятичными или
+шестнадцатеричными (префикс ``0x``) числами.
+"""
+
+import argparse
+import sys
+
+from uvm import spec
+
+COMMENT_MARK = ";"
+OPERANDS_PER_LINE = 2
+
+
+class AssemblerError(ValueError):
+    """Возникает при ошибке в тексте программы на ассемблере."""
+
+
+def parse_line(line, number):
+    """Разобрать строку в словарь ``{"A": код, "B": операнд}``."""
+    text = line.split(COMMENT_MARK, 1)[0].strip()
+    if not text:
+        return None
+    parts = text.split()
+    if len(parts) != OPERANDS_PER_LINE:
+        raise AssemblerError(f"line {number}: expected 'mnemonic arg'")
+    instruction = spec.BY_MNEMONIC.get(parts[0].lower())
+    if instruction is None:
+        raise AssemblerError(f"line {number}: unknown '{parts[0]}'")
+    try:
+        operand = int(parts[1], 0)
+    except ValueError:
+        raise AssemblerError(f"line {number}: bad number '{parts[1]}'")
+    return {"A": instruction.opcode, "B": operand}
+
+
+def to_intermediate(source):
+    """Преобразовать текст программы в список словарей с полями команд."""
+    program = []
+    for number, line in enumerate(source.splitlines(), start=1):
+        item = parse_line(line, number)
+        if item is not None:
+            program.append(item)
+    return program
+
+
+def to_machine_code(program):
+    """Преобразовать промежуточное представление в байты машинного кода."""
+    chunks = []
+    for item in program:
+        instruction = spec.BY_OPCODE[item["A"]]
+        try:
+            chunks.append(spec.encode(instruction, item["B"]))
+        except spec.SpecError as error:
+            raise AssemblerError(str(error))
+    return b"".join(chunks)
+
+
+def format_fields(program):
+    """Вывести промежуточное представление строками ``A=..., B=...``."""
+    return "\n".join(f"A={i['A']}, B={i['B']}" for i in program)
+
+
+def format_bytes(code):
+    """Вывести байты как в спецификации УВМ: ``0x3F, 0x19``."""
+    return ", ".join(f"0x{byte:02X}" for byte in code)
+
+
+def build_parser():
+    """Создать разборщик аргументов командной строки."""
+    parser = argparse.ArgumentParser(description="UVM assembler")
+    parser.add_argument("source", help="path to the assembly source")
+    parser.add_argument("output", help="path to the binary result")
+    parser.add_argument(
+        "--test", action="store_true", help="print bytes of the result"
+    )
+    parser.add_argument(
+        "--show-ir", action="store_true", help="print fields and values"
+    )
+    return parser
+
+
+def main(argv=None):
+    """Точка входа ассемблера."""
+    args = build_parser().parse_args(argv)
+    with open(args.source, encoding="utf-8") as handle:
+        program = to_intermediate(handle.read())
+    if args.show_ir:
+        print(format_fields(program))
+    code = to_machine_code(program)
+    with open(args.output, "wb") as handle:
+        handle.write(code)
+    print(f"Assembled instructions: {len(program)}")
+    if args.test:
+        print(format_bytes(code))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except AssemblerError as error:
+        sys.exit(f"error: {error}")
