@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.bin
+*.zip
+*.tar.gz
+out/
+build/
+dist/
+*.egg-info/
+.vscode/
+.idea/
+*.swp
