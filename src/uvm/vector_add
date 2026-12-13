@@ -1,0 +1,68 @@
+"""Генератор программ поэлементного сложения векторов.
+
+Программа записывает оба вектора в память, затем для каждого элемента
+выполняет: ``load 0``, ``read second[i]``, ``add first[i]``.
+Результат сохраняется в первый вектор.
+"""
+
+import argparse
+import sys
+
+MAX_CONSTANT = 255
+MAX_READ_ADDRESS = 4095
+
+
+def store_vector(values, base):
+    """Вернуть строки ассемблера, записывающие ``values`` с адреса ``base``."""
+    lines = []
+    for index, value in enumerate(values):
+        lines.append(f"load {value}")
+        lines.append(f"write {base + index}")
+    return lines
+
+
+def add_vectors(length, first_base, second_base):
+    """Вернуть строки ассемблера, прибавляющие второй вектор к первому."""
+    lines = []
+    for index in range(length):
+        lines.append("load 0")
+        lines.append(f"read {second_base + index}")
+        lines.append(f"add {first_base + index}")
+    return lines
+
+
+def build_program(first, second, first_base, second_base):
+    """Собрать полный текст программы."""
+    if len(first) != len(second):
+        raise ValueError("vectors must have the same length")
+    if max(first + second) > MAX_CONSTANT:
+        raise ValueError("values must not exceed 255")
+    if second_base + len(second) > MAX_READ_ADDRESS:
+        raise ValueError("second vector is too far for 'read'")
+    lines = store_vector(first, first_base)
+    lines += store_vector(second, second_base)
+    lines += add_vectors(len(first), first_base, second_base)
+    return "\n".join(lines) + "\n"
+
+
+def build_parser():
+    """Создать разборщик аргументов командной строки."""
+    parser = argparse.ArgumentParser(description="vector add generator")
+    parser.add_argument("--first", type=int, nargs="+", required=True)
+    parser.add_argument("--second", type=int, nargs="+", required=True)
+    parser.add_argument("--first-base", type=int, default=1000)
+    parser.add_argument("--second-base", type=int, default=1100)
+    return parser
+
+
+def main(argv=None):
+    """Вывести сгенерированную программу в стандартный вывод."""
+    args = build_parser().parse_args(argv)
+    sys.stdout.write(build_program(
+        args.first, args.second, args.first_base, args.second_base
+    ))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
